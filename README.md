@@ -32,6 +32,50 @@ Aperçu de la page générée (avec de fausses données) : [`apercu-exemple.html
 2. Appuyez sur **F12**, onglet **Console** (Chrome peut demander de taper `allow pasting` avant d'autoriser le collage).
 3. Collez tout le contenu de [`x-bookmarks-export.user.js`](x-bookmarks-export.user.js), appuyez sur Entrée, puis cliquez **▶ Démarrer**.
 
+## Base de données (SQLite) : tout garder, images comprises
+
+`signets_db.py` range vos exports dans une base **SQLite** (un seul fichier `signets.db`), avec toutes les informations et **les images elles-mêmes**. Vous pouvez ensuite reconstruire la liste à tout moment, même si les posts disparaissent de X.
+
+Il faut seulement Python 3 (déjà présent sur Linux et macOS), sans rien installer d'autre.
+
+```bash
+# 1. importer un ou plusieurs exports (les doublons sont fusionnés) + télécharger les images
+python3 signets_db.py import ~/Téléchargements/x-signets-*.json
+
+# 2. reconstruire la page, avec les images, lisible entièrement hors ligne
+python3 signets_db.py html ma-page        # puis ouvrir ma-page/index.html
+
+# 3. reconstruire l'export JSON
+python3 signets_db.py json signets.json
+
+# résumé du contenu de la base
+python3 signets_db.py stats
+```
+
+Réimporter un nouvel export ne crée pas de doublons : les nouveaux signets sont ajoutés, les autres mis à jour, et les signets retirés entre-temps restent dans la base.
+
+Options utiles :
+
+| Option | Effet |
+|---|---|
+| `--db chemin/signets.db` | choisir le fichier de base (par défaut : `signets.db` à côté du script) |
+| `import --videos` / `media --videos` | télécharger aussi les vidéos (volumineux) |
+| `import --orig` | images en taille originale au lieu de « large » (jusqu'à 2048 px) |
+| `import --no-media` | ne pas télécharger les images |
+| `media --retry` | retenter les images qui avaient échoué |
+
+Tables de la base :
+
+| Table | Contenu |
+|---|---|
+| `tweets` | un signet par ligne : texte, date, auteur, compteurs, post cité, ordre dans la liste, export d'origine complet (`raw_json`) |
+| `authors` | nom, identifiant @ et avatar (image) des auteurs |
+| `media` | images et vidéos : URL d'origine, type, **fichier en binaire** (`data`), taille, empreinte SHA-256 |
+| `links` | liens externes de chaque post |
+| `imports` | historique des imports (fichier, date, nombre) |
+
+La base s'ouvre aussi avec n'importe quel outil SQLite, par exemple [DB Browser for SQLite](https://sqlitebrowser.org/).
+
 ## La page HTML
 
 Double-cliquez sur le fichier `.html` pour l'ouvrir dans votre navigateur. Le texte marche hors ligne ; les images et vidéos sont chargées depuis les serveurs de X.
@@ -54,7 +98,7 @@ Double-cliquez sur le fichier `.html` pour l'ouvrir dans votre navigateur. Le te
 | text | texte complet, avec les liens complets (pas les liens raccourcis t.co) |
 | likes, retweets, replies, views, bookmarks | compteurs, quand X les fournit (voir plus bas) |
 | links | liens externes du post |
-| media | images et vidéos |
+| media | images et vidéos (aperçu des vidéos quand le post est lu à l'écran) |
 | quoted_tweet | lien du post cité, le cas échéant |
 
 Le CSV utilise le séparateur `;` et l'UTF-8 avec BOM : il s'ouvre proprement dans Excel en français.

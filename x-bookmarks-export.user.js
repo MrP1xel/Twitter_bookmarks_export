@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Bookmarks Exporter
 // @namespace    local.x-bookmarks-exporter
-// @version      1.3
+// @version      1.4
 // @description  Exporte tous vos signets X/Twitter en page HTML, CSV et JSON (défilement automatique)
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -199,15 +199,22 @@
       const textEl = a.querySelector('[data-testid="tweetText"]');
       const body = textEl ? readText(textEl) : { text: '', links: [] };
       const nameEl = a.querySelector('[data-testid="User-Name"] span');
+      const avatarEl = a.querySelector('[data-testid="Tweet-User-Avatar"] img, img[src*="profile_images"]');
+      // images du post (hors post cité) + aperçu des vidéos
+      const quoteBox = [...a.querySelectorAll('[role="link"]')].find((el) => el.querySelector('time') && el !== link);
+      const inQuote = (el) => quoteBox && quoteBox.contains(el);
+      const imgs = [...a.querySelectorAll('img[src*="pbs.twimg.com/media"]')].filter((i) => !inQuote(i)).map((i) => i.src);
+      const posters = [...a.querySelectorAll('video[poster]')].filter((v) => !inQuote(v)).map((v) => v.poster);
       store.set(m[2], {
         id: m[2],
         url: `https://x.com/${m[1]}/status/${m[2]}`,
         author_name: nameEl ? nameEl.innerText : '',
         author_handle: m[1],
+        author_avatar: avatarEl ? avatarEl.src : '',
         created_at: timeEl.getAttribute('datetime') || '',
         text: body.text,
         links: body.links,
-        media: [...a.querySelectorAll('img[src*="pbs.twimg.com/media"]')].map((i) => i.src),
+        media: imgs.concat(posters),
         source: 'page',
       });
       added++;

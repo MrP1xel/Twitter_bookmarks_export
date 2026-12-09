@@ -1,0 +1,7 @@
+# Données personnelles : ne jamais les publier
+*.db
+*.db-journal
+x-signets-*
+signets-reconstruits.json
+page/
+__pycache__/
