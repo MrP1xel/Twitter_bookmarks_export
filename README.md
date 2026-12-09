@@ -10,6 +10,56 @@ Pas besoin de clé API ni de compte développeur : le script tourne dans votre n
 
 Aperçu de la page générée (avec de fausses données) : [`apercu-exemple.html`](apercu-exemple.html).
 
+## Tuto : récupérer tous ses signets, pas à pas
+
+### Étape 1 : installer le script (une seule fois)
+
+1. Installez l'extension **Tampermonkey** dans votre navigateur (Chrome, Firefox ou Edge), depuis la boutique d'extensions.
+2. Cliquez sur **[installer le script](https://raw.githubusercontent.com/MrP1xel/Twitter_bookmarks_export/main/x-bookmarks-export.user.js)**, puis sur **Installer** dans la page que Tampermonkey ouvre.
+
+### Étape 2 : récupérer l'outil de base de données (une seule fois)
+
+Téléchargez ce dépôt : bouton vert **Code** → **Download ZIP**, puis décompressez-le. Ou, en ligne de commande :
+
+```bash
+git clone https://github.com/MrP1xel/Twitter_bookmarks_export.git
+```
+
+Vous obtenez un dossier `Twitter_bookmarks_export` qui contient `signets_db.py`.
+
+### Étape 3 : exporter les signets depuis X
+
+1. Connectez-vous à X, puis ouvrez **https://x.com/i/history**.
+2. Dans le panneau en bas à gauche, cliquez **▶ Démarrer**.
+3. **Laissez l'onglet ouvert et ne touchez à rien.** La page défile toute seule. Si X fait une pause, le panneau affiche un compte à rebours et le script relance tout seul.
+4. Quand le panneau affiche **« Terminé ✔ »**, trois fichiers sont dans vos téléchargements : `x-signets-AAAA-MM-JJ.json`, `.csv` et `.html`. Arrivé en bas de la liste, le script fait encore plusieurs relances avant de conclure : comptez quelques minutes de plus.
+
+> 💡 **Pour être sûr de ne rien rater, faites deux ou trois exports à quelques minutes d'intervalle.** X ne renvoie pas toujours exactement la même liste ; la base de données (étape 4) fusionne tous les exports sans créer de doublons.
+
+### Étape 4 : tout ranger dans la base (avec les images)
+
+Ouvrez un terminal dans le dossier `Twitter_bookmarks_export`, puis lancez :
+
+```bash
+python3 signets_db.py import ~/Téléchargements/x-signets-*.json
+```
+
+(Remplacez `~/Téléchargements` par votre dossier de téléchargements, par exemple `~/Downloads`. Sous Windows, utilisez `python` au lieu de `python3`.)
+
+Le script importe tous les exports, fusionne les doublons, télécharge les images et affiche le total. Vos signets et leurs images sont maintenant dans le fichier `signets.db`.
+
+### Étape 5 : consulter vos signets
+
+```bash
+python3 signets_db.py html ma-page
+```
+
+Ouvrez `ma-page/index.html` dans votre navigateur : tous vos signets, du plus récent au plus ancien, avec les images, même sans connexion.
+
+### Les fois suivantes
+
+Refaites seulement les étapes **3, 4 et 5**. Les nouveaux signets s'ajoutent à la base ; ceux que vous avez retirés de X y restent.
+
 ## Installation (recommandée) : Tampermonkey
 
 1. Installez l'extension **Tampermonkey** (ou Violentmonkey) dans Chrome, Firefox ou Edge.

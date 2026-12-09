@@ -13,6 +13,7 @@ Aucune dépendance : uniquement la bibliothèque standard de Python 3.8+.
 """
 import argparse
 import concurrent.futures as cf
+import glob
 import hashlib
 import json
 import mimetypes
@@ -177,7 +178,12 @@ def upsert_tweet(db, t, import_id, rank):
 
 
 def cmd_import(db, args):
-    files = sorted(args.files, key=os.path.getmtime)  # du plus ancien au plus récent
+    # (Windows ne développe pas les * : on le fait ici)
+    paths = {os.path.abspath(p) for f in args.files for p in (glob.glob(os.path.expanduser(f)) or [f])}
+    missing = [p for p in paths if not os.path.exists(p)]
+    if missing:
+        sys.exit('Fichier introuvable : ' + ', '.join(missing))
+    files = sorted(paths, key=os.path.getmtime)  # du plus ancien au plus récent
     for f in files:
         with open(f, encoding='utf-8') as fh:
             items = json.load(fh)
