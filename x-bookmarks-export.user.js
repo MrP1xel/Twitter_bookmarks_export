@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         X Bookmarks Exporter
 // @namespace    local.x-bookmarks-exporter
-// @version      1.4
+// @version      1.5
 // @description  Exporte tous vos signets X/Twitter en page HTML, CSV et JSON (défilement automatique)
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @run-at       document-start
 // @grant        none
+// @sandbox      raw
+// @inject-into  page
 // @homepageURL  https://github.com/MrP1xel/Twitter_bookmarks_export
 // @updateURL    https://raw.githubusercontent.com/MrP1xel/Twitter_bookmarks_export/main/x-bookmarks-export.user.js
 // @downloadURL  https://raw.githubusercontent.com/MrP1xel/Twitter_bookmarks_export/main/x-bookmarks-export.user.js
@@ -29,8 +31,26 @@
 
   const startedEarly = document.readyState === 'loading'; // true = userscript au chargement
   const store = new Map(); // id -> tweet (ordre = ordre des signets)
+
+  // Mémorisation dans le navigateur : un rechargement de la page ne fait rien perdre,
+  // et « Démarrer » complète la liste déjà récupérée.
+  const SAVE_KEY = 'xbe-signets-v1';
+  let dirty = false;
+  const storeSet = store.set.bind(store);
+  store.set = (k, v) => { dirty = true; return storeSet(k, v); };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '[]');
+    saved.forEach((t) => t && t.id && storeSet(t.id, t));
+  } catch (e) { /* rien de sauvegardé */ }
+  function persist(force) {
+    if (!dirty && !force) return;
+    dirty = false;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify([...store.values()])); } catch (e) { /* stockage plein : tant pis */ }
+  }
+  addEventListener('beforeunload', () => persist());
   const stats = { ops: new Set() }; // diagnostic
   const state = { running: false, stopReq: false, status: 'Prêt', forceShow: !startedEarly };
+  if (store.size) state.status = 'Signets mémorisés. Cliquez Démarrer pour compléter la liste.';
   // Page des signets : x.com/i/history (nouvelle adresse) ou x.com/i/bookmarks (ancienne)
   const BOOKMARK_PAGE = /^\/i\/(history|bookmarks)/;
   const BOOKMARK_API = /\/graphql\/[^/?]+\/Bookmark/i; // Bookmarks, BookmarkFolderTimeline, BookmarkSearchTimeline
@@ -119,6 +139,17 @@
   }
 
   // ---------------------------------------------------------------- Interception réseau
+  // Limite de chargement de X : quand elle est atteinte, X renvoie une erreur 429
+  // et indique l'heure de levée dans l'en-tête x-rate-limit-reset.
+  const rateLimit = { until: 0 };
+  function checkLimit(url, status, header) {
+    if (!/\/graphql\/|\/i\/api\//.test(String(url))) return;
+    const reset = Number(header('x-rate-limit-reset')) * 1000;
+    const remaining = header('x-rate-limit-remaining');
+    if (status === 429 || remaining === '0') {
+      rateLimit.until = Math.max(rateLimit.until, reset > Date.now() ? reset + 5000 : Date.now() + 15 * 60000);
+    }
+  }
   const XO = XMLHttpRequest.prototype.open;
   const XS = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (method, url) {
@@ -128,6 +159,7 @@
   XMLHttpRequest.prototype.send = function () {
     if (isBookmarkRequest(this.__xbeUrl || '')) {
       this.addEventListener('load', function () {
+        try { checkLimit(this.__xbeUrl, this.status, (h) => this.getResponseHeader(h)); } catch (e) { /* ignore */ }
         try {
           onApiJson(this.__xbeUrl, this.responseType === 'json' ? this.response : JSON.parse(this.responseText));
         } catch (e) { /* ignore */ }
@@ -144,6 +176,7 @@
   const RJ = Response.prototype.json;
   Response.prototype.json = function () {
     const url = this.url;
+    try { checkLimit(url, this.status, (h) => this.headers.get(h)); } catch (e) { /* ignore */ }
     return RJ.apply(this, arguments).then((j) => { if (!this.__xbeSeen) { this.__xbeSeen = 1; onApiJson(url, j); } return j; });
   };
   const RT = Response.prototype.text;
@@ -161,6 +194,7 @@
       const url = typeof input === 'string' ? input : (input && input.url) || String(input);
       if (isBookmarkRequest(url)) {
         p.then((res) => {
+          checkLimit(url, res.status, (h) => res.headers.get(h));
           if (!/json/i.test(res.headers.get('content-type') || '')) return;
           return RT.call(res.clone()).then((txt) => { if (!res.__xbeSeen) onApiJson(url, JSON.parse(txt)); });
         }).catch(() => {});
@@ -222,13 +256,19 @@
     if (added) updateUI();
   }
 
+  function hasErrorMessage() {
+    const col = document.querySelector('[data-testid="primaryColumn"]') || document.body;
+    return /Something went wrong|Un problème est survenu|Une erreur s'est produite|Try reloading|Essayez de recharger|rate limit/i
+      .test(col.innerText || '') || hasRetryButton();
+  }
+
   function hasRetryButton() {
-    return [...document.querySelectorAll('[role="button"], button')].some((b) => /^(Retry|Réessayer)$/i.test((b.innerText || '').trim()));
+    return [...document.querySelectorAll('[role="button"], button')].some((b) => /^(Retry|Réessayer|Recommencer)$/i.test((b.innerText || '').trim()));
   }
 
   function clickRetryIfAny() {
     for (const b of document.querySelectorAll('[role="button"], button')) {
-      if (/^(Retry|Réessayer)$/i.test((b.innerText || '').trim())) { b.click(); return true; }
+      if (/^(Retry|Réessayer|Recommencer)$/i.test((b.innerText || '').trim())) { b.click(); return true; }
     }
     return false;
   }
@@ -255,12 +295,18 @@
     const SCALE = window.__xbeTimeScale || 1;               // (tests uniquement)
     const MAX_IDLE = 8;                                     // ~20 s sans rien en bas de page => relance
     const RELAUNCH_WAITS = [10, 20, 40, 60, 90, 120, 180];  // secondes, ~9 min au total
-    const MAX_PAUSES = 16;                                  // blocage explicite de X (bouton « Réessayer »)
+    const MAX_PAUSES = 25;                                  // erreur affichée par X : jusqu'à ~25 min d'attente
+    const MAX_LIMIT_WAITS = 4;                              // limite officielle de X (429) : jusqu'à 4 fenêtres de 15 min
+    const hhmm = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
     const atBottom = () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 80;
     const progress = () => { last = store.size; idle = 0; round = 0; pauses = 0; };
+    // basé sur l'heure réelle : un onglet en arrière-plan ralentit les minuteries, pas l'horloge
     async function countdown(sec, label) {
-      for (let s = Math.round(sec); s > 0 && !state.stopReq; s--) {
-        state.status = label(s); updateUI(); await sleep(1000 * SCALE);
+      const end = Date.now() + sec * 1000;
+      while (!state.stopReq && Date.now() < end) {
+        state.status = label(Math.ceil((end - Date.now()) / 1000)); updateUI();
+        await sleep(Math.min(1000, end - Date.now()));
       }
     }
     async function nudge() {
@@ -271,7 +317,7 @@
       clickRetryIfAny();
     }
 
-    let idle = 0; let round = 0; let pauses = 0; let last = store.size; let blocked = false;
+    let idle = 0; let round = 0; let pauses = 0; let limitWaits = 0; let last = store.size; let blocked = false;
     while (!state.stopReq) {
       if (!atBottom()) {
         window.scrollBy(0, Math.round(window.innerHeight * 0.6));
@@ -288,11 +334,20 @@
       if (document.documentElement.scrollHeight > h || store.size > last) { progress(); continue; }
       idle++;
 
-      if (hasRetryButton()) {
-        // X limite explicitement le chargement : on attend puis on réessaie
+      if (rateLimit.until > Date.now()) {
+        // X a atteint sa limite : on attend l'heure de levée qu'il indique, puis on reprend tout seul
+        if (++limitWaits > MAX_LIMIT_WAITS) { blocked = true; break; }
+        const until = rateLimit.until;
+        await countdown((until - Date.now()) / 1000,
+          (s) => `Limite de X atteinte (${store.size} récupérés). Reprise automatique à ${hhmm(until)} (dans ${mmss(s)})`);
+        rateLimit.until = 0; await nudge(); idle = 0; round = 0; continue;
+      }
+
+      if (hasErrorMessage()) {
+        // X affiche une erreur dans la liste : c'est presque toujours sa limite, on attend puis on réessaie
         if (++pauses > MAX_PAUSES) { blocked = true; break; }
-        await countdown(60, (s) => `X limite le chargement, nouvel essai dans ${s} s (${pauses}/${MAX_PAUSES})`);
-        clickRetryIfAny(); idle = 0; continue;
+        await countdown(60 * SCALE, (s) => `X a mis le chargement en pause (${store.size} récupérés). Nouvel essai dans ${s} s (${pauses}/${MAX_PAUSES})`);
+        clickRetryIfAny(); await nudge(); idle = 0; continue;
       }
 
       if (idle < MAX_IDLE) {
@@ -305,7 +360,7 @@
       // Plus rien depuis un moment : relance automatique (c'est ce que faisait « Démarrer » à la main)
       if (round >= RELAUNCH_WAITS.length) break; // vraiment la fin de la liste
       const wait = RELAUNCH_WAITS[round++];
-      await countdown(wait, (s) => `X fait une pause. Relance automatique ${round}/${RELAUNCH_WAITS.length} dans ${s} s`);
+      await countdown(wait * SCALE, (s) => `X fait une pause. Relance automatique ${round}/${RELAUNCH_WAITS.length} dans ${s} s`);
       await nudge();
       idle = 0;
     }
@@ -315,8 +370,9 @@
       state.status = 'Arrêté. Vous pouvez exporter.';
     } else {
       state.status = blocked
-        ? 'X bloque le chargement. Exporté ; recliquez Démarrer plus tard pour compléter.'
+        ? `X bloque toujours le chargement : ${store.size} signets exportés. Ils restent mémorisés : rechargez la page plus tard et recliquez Démarrer pour compléter.`
         : `Terminé ✔ ${store.size} signets. Export automatique…`;
+      persist(true);
       if (store.size) { exportHTML(); exportCSV(); exportJSON(); }
     }
     updateUI();
@@ -552,6 +608,12 @@ main{padding:22px 20px 60px}
     if (ui || !document.body) return;
     const count = el('div'); count.style.cssText = 'font:700 22px system-ui,sans-serif';
     const status = el('div'); status.style.cssText = 'font:12px system-ui,sans-serif;opacity:.8;margin:2px 0 4px';
+    const resetLink = el('a', { textContent: '↺ Repartir de zéro', href: '#', onclick: (e) => {
+      e.preventDefault();
+      if (state.running || !confirm(`Oublier les ${store.size} signets mémorisés et recommencer de zéro ?`)) return;
+      store.clear(); persist(true); state.status = 'Prêt'; updateUI();
+    } });
+    resetLink.style.cssText = 'display:inline-block;margin-top:8px;font-size:11px;color:#8b98a5;text-decoration:underline;cursor:pointer';
     const startBtn = btn('▶ Démarrer', () => (state.running ? (state.stopReq = true) : run()));
     const close = el('span', { textContent: '✕', title: 'Masquer', onclick: () => { state.forceShow = false; state.hidden = true; updateUI(); } });
     close.style.cssText = 'position:absolute;top:6px;right:10px;cursor:pointer;opacity:.6';
@@ -563,6 +625,7 @@ main{padding:22px 20px 60px}
       btn('⬇ Page HTML', exportHTML, '#7856ff'),
       btn('⬇ CSV', exportCSV, '#00ba7c'),
       btn('⬇ JSON', exportJSON, '#536471'),
+      el('div', {}, [resetLink]),
     ]);
     box.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;background:#15202b;color:#e7e9ea;'
       + 'border:1px solid #38444d;border-radius:14px;padding:12px 14px;box-shadow:0 4px 20px rgba(0,0,0,.4);'
@@ -583,12 +646,13 @@ main{padding:22px 20px 60px}
   }
 
   setInterval(() => { buildUI(); updateUI(); }, 1000);
+  setInterval(() => persist(), 3000);
   if (document.body) buildUI();
   else document.addEventListener('DOMContentLoaded', buildUI);
 
   window.__xbe = {
     show() { state.hidden = false; state.forceShow = true; buildUI(); updateUI(); },
     data: all, debug: () => ({ total: store.size, api: apiCount(), requetes: [...stats.ops] }), exportJSON, exportCSV, exportHTML, run, stop: () => (state.stopReq = true),
-    _test: { handlePayload, parseTweet, store, buildHTML, scrapeDOM },
+    _test: { handlePayload, parseTweet, store, buildHTML, scrapeDOM, persist, rateLimit, checkLimit },
   };
 })();

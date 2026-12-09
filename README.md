@@ -15,7 +15,8 @@ Aperçu de la page générée (avec de fausses données) : [`apercu-exemple.html
 ### Étape 1 : installer le script (une seule fois)
 
 1. Installez l'extension **Tampermonkey** dans votre navigateur (Chrome, Firefox ou Edge), depuis la boutique d'extensions.
-2. Cliquez sur **[installer le script](https://raw.githubusercontent.com/MrP1xel/Twitter_bookmarks_export/main/x-bookmarks-export.user.js)**, puis sur **Installer** dans la page que Tampermonkey ouvre.
+2. Cliquez sur **[installer le script](https://raw.githubusercontent.com/MrP1xel/Twitter_bookmarks_export/main/x-bookmarks-export.user.js)**, puis sur **Installer** (ou **Mettre à jour**) dans la page que Tampermonkey ouvre.
+3. Sur Chrome et Edge uniquement : dans `chrome://extensions`, ouvrez les **Détails** de Tampermonkey et activez **Autoriser les scripts utilisateur** (ou le **mode développeur**). Sans ça, le script ne se lance pas.
 
 ### Étape 2 : récupérer l'outil de base de données (une seule fois)
 
@@ -31,8 +32,12 @@ Vous obtenez un dossier `Twitter_bookmarks_export` qui contient `signets_db.py`.
 
 1. Connectez-vous à X, puis ouvrez **https://x.com/i/history**.
 2. Dans le panneau en bas à gauche, cliquez **▶ Démarrer**.
-3. **Laissez l'onglet ouvert et ne touchez à rien.** La page défile toute seule. Si X fait une pause, le panneau affiche un compte à rebours et le script relance tout seul.
+3. **Laissez l'onglet ouvert, de préférence au premier plan, et ne touchez à rien.** La page défile toute seule.
+   - Si X fait une pause ou affiche « Un problème est survenu », le script réessaie tout seul.
+   - Si X impose sa **limite de chargement** (fréquent si vous avez fait plusieurs exports dans la journée), le panneau affiche « Limite de X atteinte… Reprise automatique à 15:42 » : le script attend l'heure indiquée, jusqu'à 15 minutes, puis repart tout seul.
 4. Quand le panneau affiche **« Terminé ✔ »**, trois fichiers sont dans vos téléchargements : `x-signets-AAAA-MM-JJ.json`, `.csv` et `.html`. Arrivé en bas de la liste, le script fait encore plusieurs relances avant de conclure : comptez quelques minutes de plus.
+
+> 💡 Les signets déjà récupérés sont **mémorisés dans le navigateur** : si vous fermez ou rechargez la page, rouvrez https://x.com/i/history et cliquez **▶ Démarrer**, le script complète la liste au lieu de repartir de zéro. Le lien **↺ Repartir de zéro** du panneau efface cette mémoire.
 
 > 💡 **Pour être sûr de ne rien rater, faites deux ou trois exports à quelques minutes d'intervalle.** X ne renvoie pas toujours exactement la même liste ; la base de données (étape 4) fusionne tous les exports sans créer de doublons.
 
